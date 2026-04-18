@@ -1,0 +1,30 @@
+flowchart TD
+    User["Internet User"] --> LB["External HTTP Load Balancer"]
+    LB --> HC["HTTP Health Check"]
+    LB --> MIG["Managed Instance Group"]
+    Autoscaler["CPU-based Autoscaler"] --> MIG
+    MIG --> VM1["Compute Engine VM 1"]
+    MIG --> VM2["Compute Engine VM 2"]
+    MIG --> VMN["Compute Engine VM N"]
+
+    subgraph VPC["Custom VPC"]
+        MIG
+        VM1
+        VM2
+        VMN
+        NAT["Cloud NAT"]
+        Router["Cloud Router"]
+    end
+
+    Router --> NAT
+    VM1 --> NAT
+    VM2 --> NAT
+    VMN --> NAT
+
+    Admin["Admin User"] --> IAP["IAP TCP Tunneling"]
+    IAP --> VM1
+    IAP --> VM2
+    IAP --> VMN
+
+    IAM["IAM + OS Login"] --> Admin
+    FW["Firewall Rules"] --> VPC

@@ -1,0 +1,8 @@
+project_id             = "your-gcp-project-id"
+region                 = "asia-south1"
+zone                   = "asia-south1-a"
+machine_type           = "e2-medium"
+min_replicas           = 1
+max_replicas           = 4
+target_cpu_utilization = 0.60
+operator_principal     = "user:your-email@example.com"
