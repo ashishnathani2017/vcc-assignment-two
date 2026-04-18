@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+
+set -euxo pipefail
+
+export DEBIAN_FRONTEND=noninteractive
+
+apt-get update
+apt-get install -y openjdk-17-jdk maven git
+
+mkdir -p /opt/apps
+
+if [[ ! -d /opt/apps/order-service/.git ]]; then
+  git clone ${order_repo_url} /opt/apps/order-service
+else
+  git -C /opt/apps/order-service fetch --all
+  git -C /opt/apps/order-service reset --hard origin/master
+fi
+
+cd /opt/apps/order-service
+mvn -DskipTests package
+
+cat >/etc/default/order-service <<EOF
+SERVER_PORT=8082
+H2_CONSOLE_ENABLED=false
+EOF
+
+cat >/etc/systemd/system/order-service.service <<'EOF'
+[Unit]
+Description=Order Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/apps/order-service
+EnvironmentFile=/etc/default/order-service
+ExecStart=/bin/bash -lc 'exec java -jar /opt/apps/order-service/target/*.jar'
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable order-service
+systemctl restart order-service

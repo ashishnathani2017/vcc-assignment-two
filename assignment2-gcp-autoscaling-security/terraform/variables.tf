@@ -10,7 +10,7 @@ variable "region" {
 }
 
 variable "zone" {
-  description = "GCP zone for the managed instance group."
+  description = "GCP zone for the managed instance group and order VM."
   type        = string
   default     = "asia-south1-a"
 }
@@ -33,32 +33,44 @@ variable "subnet_cidr" {
   default     = "10.10.0.0/24"
 }
 
-variable "machine_type" {
-  description = "Machine type for VM instances."
+variable "restaurant_machine_type" {
+  description = "Machine type for restaurant-service instances."
   type        = string
   default     = "e2-medium"
 }
 
-variable "app_port" {
-  description = "Application port exposed by the VM."
+variable "order_machine_type" {
+  description = "Machine type for the order-service instance."
+  type        = string
+  default     = "e2-medium"
+}
+
+variable "restaurant_service_port" {
+  description = "Port exposed by the restaurant service."
   type        = number
-  default     = 80
+  default     = 8081
+}
+
+variable "order_service_port" {
+  description = "Port exposed by the order service."
+  type        = number
+  default     = 8082
 }
 
 variable "min_replicas" {
-  description = "Minimum number of instances in the MIG."
+  description = "Minimum number of restaurant-service instances in the MIG."
   type        = number
   default     = 1
 }
 
 variable "max_replicas" {
-  description = "Maximum number of instances in the MIG."
+  description = "Maximum number of restaurant-service instances in the MIG."
   type        = number
   default     = 4
 }
 
 variable "target_cpu_utilization" {
-  description = "Target CPU utilization for autoscaling."
+  description = "Target CPU utilization for restaurant-service autoscaling."
   type        = number
   default     = 0.60
 }
@@ -75,8 +87,32 @@ variable "operator_principal" {
   default     = ""
 }
 
-variable "instance_tags" {
-  description = "Network tags applied to VM instances."
+variable "restaurant_instance_tags" {
+  description = "Network tags applied to restaurant-service instances."
   type        = list(string)
-  default     = ["assignment2-web", "assignment2-ssh"]
+  default     = ["assignment2-restaurant", "assignment2-ssh"]
+}
+
+variable "order_instance_tags" {
+  description = "Network tags applied to the order-service instance."
+  type        = list(string)
+  default     = ["assignment2-order", "assignment2-ssh"]
+}
+
+variable "order_internal_ip" {
+  description = "Reserved internal IP for the order-service VM."
+  type        = string
+  default     = "10.10.0.10"
+}
+
+variable "restaurant_repo_url" {
+  description = "Git repository URL for restaurant-service."
+  type        = string
+  default     = "https://github.com/ashishnathani2017/vcc-assignment-restaurant-service.git"
+}
+
+variable "order_repo_url" {
+  description = "Git repository URL for order-service."
+  type        = string
+  default     = "https://github.com/ashishnathani2017/vcc-assignment-order-service.git"
 }

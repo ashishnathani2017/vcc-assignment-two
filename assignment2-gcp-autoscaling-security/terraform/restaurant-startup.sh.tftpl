@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+
+set -euxo pipefail
+
+export DEBIAN_FRONTEND=noninteractive
+
+apt-get update
+apt-get install -y openjdk-17-jdk maven git
+
+mkdir -p /opt/apps
+
+if [[ ! -d /opt/apps/restaurant-service/.git ]]; then
+  git clone ${restaurant_repo_url} /opt/apps/restaurant-service
+else
+  git -C /opt/apps/restaurant-service fetch --all
+  git -C /opt/apps/restaurant-service reset --hard origin/master
+fi
+
+cd /opt/apps/restaurant-service
+mvn -DskipTests package
+
+cat >/etc/default/restaurant-service <<EOF
+SERVER_PORT=8081
+H2_CONSOLE_ENABLED=false
+ORDER_SERVICE_BASE_URL=${order_service_base_url}
+EOF
+
+cat >/etc/systemd/system/restaurant-service.service <<'EOF'
+[Unit]
+Description=Restaurant Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/apps/restaurant-service
+EnvironmentFile=/etc/default/restaurant-service
+ExecStart=/bin/bash -lc 'exec java -jar /opt/apps/restaurant-service/target/*.jar'
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
+systemctl daemon-reload
+systemctl enable restaurant-service
+systemctl restart restaurant-service

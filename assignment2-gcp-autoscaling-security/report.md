@@ -1,9 +1,14 @@
-# Assignment 2 Report: GCP VM Auto Scaling and Security
+# Assignment 2 Report: GCP Deployment of Restaurant Service and Order Service
 
 ## Objective
 
 The goal of this assignment is to create a virtual machine solution on a public cloud platform, implement auto scaling based on workload, and secure the deployment using firewall rules and IAM.  
-This solution uses Google Cloud Platform and the following core services:
+This solution uses the two Java Spring Boot applications developed earlier:
+
+- `restaurant-service`
+- `order-service`
+
+The deployment is implemented on Google Cloud Platform using:
 
 - Compute Engine
 - Managed Instance Group
@@ -18,141 +23,168 @@ This solution uses Google Cloud Platform and the following core services:
 
 ## Why These Are the Correct Services
 
-Using a single standalone VM would not satisfy true auto scaling. In GCP, the correct pattern is:
+This assignment asks for VM-based deployment with auto scaling and security.  
+The correct GCP pattern is:
 
-1. Create an `instance template`
-2. Attach it to a `Managed Instance Group`
-3. Apply a `Compute Engine autoscaler`
-4. Route traffic using a load balancer
-5. Secure access through IAM, firewall rules, OS Login, and IAP
+1. use Compute Engine VMs
+2. use an instance template and Managed Instance Group for the public layer
+3. use a Compute Engine autoscaler based on CPU
+4. secure access with IAM, OS Login, IAP, and firewall rules
+5. place internal-only services on private VM instances
 
-This pattern is production-aligned and directly supports CPU-based scale-out and scale-in.
+To use both assignment services meaningfully:
+
+- `restaurant-service` is deployed as the public gateway-facing layer
+- `order-service` is deployed as the private backend service
+
+This separation is realistic because the restaurant service handles incoming traffic while the order service is an internal dependency.
 
 ## Step-by-Step Implementation
 
 ### 1. Create the base network and subnet
 
-The deployment first creates:
+The deployment creates:
 
 - a dedicated VPC
-- a subnet in the selected region
+- a subnet in the chosen region
 
-This isolates the assignment environment from default networking and allows explicit firewall management.
+This isolates the assignment resources and allows explicit firewall configuration.
 
-### 2. Create a service account for VM instances
+### 2. Create a service account for the VM layer
 
-A dedicated VM service account is created for the instances in the Managed Instance Group.
+A dedicated VM service account is created for both service tiers.
 
-Least-privilege roles assigned:
+Least-privilege roles granted:
 
 - `roles/logging.logWriter`
 - `roles/monitoring.metricWriter`
 
-This allows instances to send logs and metrics without granting unnecessary admin access.
+This allows application logs and metrics to reach GCP observability services without granting broader project administration.
 
-### 3. Enable secure VM administration
+### 3. Enable secure administration
 
-To avoid opening SSH to the public internet, the deployment enables:
+The deployment enables:
 
 - `OS Login`
 - `IAP-based SSH access`
 
-Restricted user access is configured through IAM roles such as:
+This removes the need for open public SSH access to the VMs.
+
+Recommended operator roles:
 
 - `roles/compute.viewer`
 - `roles/compute.osLogin`
 - `roles/iap.tunnelResourceAccessor`
 
-This means administrators can connect securely through Google Identity and Access Proxy instead of exposing port 22 broadly.
+### 4. Deploy the private order-service VM
 
-### 4. Create the VM instance template
+The `order-service` is deployed to a private Compute Engine VM.
 
-The instance template defines:
+Its startup script:
 
-- Debian 12 image
-- machine type
-- startup script
-- tags for firewall targeting
-- private VM networking
-- the dedicated service account
+- installs Java 17, Maven, and Git
+- clones the GitHub repository for `order-service`
+- builds the project with Maven
+- runs the application using `systemd`
 
-The startup script:
+The service listens on:
 
-- installs `nginx`
-- installs `stress-ng`
-- creates a simple web page for load balancer testing
+- port `8082`
 
-### 5. Keep VMs private but allow outbound internet access
+It is not exposed publicly.
 
-The VMs are created without public IP addresses.  
-To allow package installation and normal outbound internet access, the solution uses:
+### 5. Deploy the restaurant-service Managed Instance Group
 
-- `Cloud Router`
-- `Cloud NAT`
+The `restaurant-service` is deployed through:
 
-This improves security because instances are not directly exposed to the internet.
-
-### 6. Create health checks and the Managed Instance Group
-
-The deployment creates:
-
-- an HTTP health check on `/`
+- an instance template
 - a zonal Managed Instance Group
-- auto-healing so unhealthy VMs are replaced automatically
+- a CPU-based autoscaler
 
-The MIG is initialized with:
+Its startup script:
 
-- `min_replicas`
-- `max_replicas`
+- installs Java 17, Maven, and Git
+- clones the GitHub repository for `restaurant-service`
+- builds the project with Maven
+- configures `ORDER_SERVICE_BASE_URL` to point to the private internal IP of `order-service`
+- runs the application using `systemd`
 
-This ensures the VM fleet is controlled centrally instead of managing individual machines manually.
+The service listens on:
+
+- port `8081`
+
+### 6. Configure load balancing and health checks
+
+An external HTTP load balancer is attached to the `restaurant-service` MIG.
+
+The health check uses:
+
+- port `8081`
+- path `/actuator/health/readiness`
+
+Only healthy restaurant-service instances receive traffic.
 
 ### 7. Configure auto scaling
 
-The autoscaler is attached to the Managed Instance Group and uses:
+The autoscaler is attached to the restaurant-service Managed Instance Group.
 
-- target CPU utilization, for example `0.60`
-- minimum and maximum replica counts
+It uses:
+
+- minimum replica count
+- maximum replica count
 - cooldown period
+- target CPU utilization
 
 Behavior:
 
-- if CPU utilization rises above the target, GCP adds more instances
-- if CPU utilization drops, GCP removes unnecessary instances
+- when CPU usage increases, more restaurant-service instances are created
+- when CPU usage drops, extra restaurant-service instances are removed
 
-This satisfies the assignment requirement to scale based on workload.
+This is the correct scaling boundary because `restaurant-service` handles the public incoming workload.
 
-### 8. Create the load balancer
+### 8. Keep the VMs private and still allow outbound access
 
-An external HTTP load balancer is configured using:
+The VMs are created without public IPs.
 
-- backend service
-- URL map
-- target HTTP proxy
-- global forwarding rule
+To allow package installation and outbound internet access, the deployment uses:
 
-The load balancer distributes traffic only to healthy VM instances inside the Managed Instance Group.
+- Cloud Router
+- Cloud NAT
+
+This is a safer approach than exposing each VM directly to the internet.
 
 ### 9. Configure firewall rules
 
-Firewall rules are implemented with least privilege:
+Firewall rules are configured with least privilege.
 
-- allow HTTP traffic only to the application port for Google load balancer and health check ranges
-- allow SSH only from Google IAP IP range `35.235.240.0/20`
+Rules applied:
 
-Examples of secure traffic behavior:
+- allow load balancer and health check traffic only to `restaurant-service` on port `8081`
+- allow SSH only from the Google IAP IP range `35.235.240.0/20`
+- allow traffic to `order-service` on port `8082` only from `restaurant-service` instances
 
-- public users reach the application through the load balancer
-- health checks can validate instances
-- administrators can SSH through IAP
-- direct open SSH from the internet is not allowed
+Security result:
 
-## Testing Auto Scaling
+- public internet can only reach the load balancer
+- `order-service` is private
+- SSH is restricted to IAP
+- direct internet access to either VM layer is blocked
+
+## Testing the Two-Service Deployment
+
+### Validate public access
+
+Open the public load balancer IP in a browser and call:
+
+- `restaurant-service` APIs
+
+Since `restaurant-service` forwards order requests internally, successful order-related requests prove the two services are integrated.
+
+### Validate autoscaling
 
 To demonstrate scale-out:
 
-1. SSH into one or more instances using IAP:
-   - `gcloud compute ssh <instance-name> --zone <zone> --tunnel-through-iap`
+1. SSH into a restaurant-service instance using IAP
 2. Run CPU load:
 
 ```bash
@@ -160,48 +192,41 @@ stress-ng --cpu 2 --timeout 10m --metrics-brief
 ```
 
 3. Observe:
-   - CPU utilization increase in GCP console
-   - autoscaler creating additional instances
+   - CPU utilization increases
+   - the Managed Instance Group adds more restaurant-service instances
 
 To demonstrate scale-in:
 
-1. Stop the stress process or wait for timeout
-2. Watch CPU utilization drop
-3. Observe extra instances being removed after the cooldown period
+1. wait for the stress command to end
+2. observe CPU dropping
+3. observe the autoscaler removing unneeded restaurant-service instances
 
 ## Security Measures Implemented
 
 ### IAM
 
-Restricted access is implemented using IAM roles rather than full project ownership.
+Restricted access is implemented through IAM roles instead of full ownership.
 
-Recommended role assignment for an operator:
-
-- `roles/compute.viewer`
-- `roles/compute.osLogin`
-- `roles/iap.tunnelResourceAccessor`
-
-This lets the user inspect resources and log in to instances without broader network or IAM administration privileges.
+The deployment also uses a dedicated VM service account instead of relying on broad default permissions.
 
 ### Firewall Rules
 
-Firewall rules protect the environment by:
+Firewall rules provide layered security:
 
-- denying unsolicited inbound traffic by default
-- allowing only Google load balancer and health check ranges to the application
-- allowing SSH only via IAP
+- only health checks and load balancer traffic reach the public service tier
+- only restaurant-service can call the private order-service backend
+- only IAP can reach SSH
 
-### Private VM Design
+### Private Service Segmentation
 
-The VMs do not need public IPs because:
+This architecture uses service segmentation:
 
-- application traffic flows through the load balancer
-- admin access uses IAP
-- outbound package access uses Cloud NAT
+- `restaurant-service` is the public layer
+- `order-service` is the internal layer
 
-This is a more secure design than exposing every VM publicly.
+That is safer and more realistic than exposing both services publicly.
 
-## Commands Used
+## Terraform Commands Used
 
 ### Initialize Terraform
 

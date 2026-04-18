@@ -2,7 +2,7 @@
 
 ## Selected GCP Services
 
-- Compute Engine Instance Template
+- Compute Engine
 - Managed Instance Group
 - Compute Engine Autoscaler
 - HTTP Load Balancer
@@ -17,41 +17,50 @@
 ## Architecture Summary
 
 The internet sends traffic to an external HTTP load balancer.  
-The load balancer sends requests to healthy VM instances inside a Managed Instance Group.  
-The Managed Instance Group scales out and in automatically based on CPU utilization.  
-The VMs remain private and use Cloud NAT for outbound internet access.  
-Administrative access is restricted with IAM, OS Login, and IAP.
+The load balancer sends requests to healthy `restaurant-service` instances inside a Managed Instance Group.  
+The Managed Instance Group scales in and out automatically based on CPU utilization.  
+Each `restaurant-service` instance communicates with a private `order-service` VM over the internal VPC network.  
+Administrative access is restricted with IAM, OS Login, and IAP.  
+Only `restaurant-service` is publicly reachable. `order-service` stays private.
 
 ## Mermaid Diagram
 
 ```mermaid
 flowchart TD
     User["Internet User"] --> LB["External HTTP Load Balancer"]
-    LB --> HC["HTTP Health Check"]
-    LB --> MIG["Managed Instance Group"]
+    LB --> HC["Restaurant Health Check"]
+    LB --> MIG["Restaurant Managed Instance Group"]
     Autoscaler["CPU-based Autoscaler"] --> MIG
-    MIG --> VM1["Compute Engine VM 1"]
-    MIG --> VM2["Compute Engine VM 2"]
-    MIG --> VMN["Compute Engine VM N"]
 
     subgraph VPC["Custom VPC"]
         MIG
-        VM1
-        VM2
-        VMN
+        R1["Restaurant Service VM 1"]
+        R2["Restaurant Service VM 2"]
+        RN["Restaurant Service VM N"]
+        Order["Private Order Service VM"]
         NAT["Cloud NAT"]
         Router["Cloud Router"]
     end
 
+    MIG --> R1
+    MIG --> R2
+    MIG --> RN
+
+    R1 --> Order
+    R2 --> Order
+    RN --> Order
+
     Router --> NAT
-    VM1 --> NAT
-    VM2 --> NAT
-    VMN --> NAT
+    R1 --> NAT
+    R2 --> NAT
+    RN --> NAT
+    Order --> NAT
 
     Admin["Admin User"] --> IAP["IAP TCP Tunneling"]
-    IAP --> VM1
-    IAP --> VM2
-    IAP --> VMN
+    IAP --> R1
+    IAP --> R2
+    IAP --> RN
+    IAP --> Order
 
     IAM["IAM + OS Login"] --> Admin
     FW["Firewall Rules"] --> VPC
@@ -59,8 +68,10 @@ flowchart TD
 
 ## Security Policies Applied
 
-- private VM instances with no public IP
-- only load balancer and Google health check ranges can reach the web port
+- `restaurant-service` VMs have no public IPs
+- `order-service` VM has no public IP
+- only Google load balancer and health check ranges can reach `restaurant-service` on port `8081`
+- only `restaurant-service` instances can reach `order-service` on port `8082`
 - only IAP source range can reach SSH
 - least-privilege IAM for operators
-- dedicated service account for VMs
+- dedicated service account for the deployed VMs

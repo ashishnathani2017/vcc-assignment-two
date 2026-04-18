@@ -1,14 +1,30 @@
-# Assignment 2: GCP VM Auto Scaling and Security
+# Assignment 2: GCP Deployment of Restaurant Service and Order Service
 
-This submission package uses the correct GCP services to satisfy the assignment:
+This submission package uses the actual Java services built in earlier assignments:
 
-- `Compute Engine` for VM instances
-- `Managed Instance Group (MIG)` for VM lifecycle management
-- `Compute Engine Autoscaler` for CPU-based scaling
-- `Cloud Load Balancing` for traffic distribution and health-based routing
-- `VPC Firewall Rules` for traffic control
-- `IAM`, `Service Accounts`, `OS Login`, and `IAP` for restricted administrative access
-- `Cloud Router` and `Cloud NAT` so private VMs can still install packages and send logs without public IPs
+- `restaurant-service` as the public gateway-facing service
+- `order-service` as the private backend order processor
+
+The GCP deployment uses the correct services to satisfy the assignment:
+
+- `Compute Engine`
+- `Managed Instance Group (MIG)`
+- `Compute Engine Autoscaler`
+- `Cloud Load Balancing`
+- `VPC Firewall Rules`
+- `IAM`, `Service Accounts`, `OS Login`, and `IAP`
+- `Cloud Router` and `Cloud NAT`
+
+## Deployment Model
+
+- `restaurant-service`
+  runs on a private autoscaled Managed Instance Group and is exposed through an external HTTP load balancer
+- `order-service`
+  runs on one private Compute Engine VM and is reachable only inside the VPC
+- `restaurant-service`
+  calls `order-service` over the internal VPC IP on port `8082`
+
+This design uses both services in Assignment 2 while keeping the order backend protected from public traffic.
 
 ## Files
 
@@ -21,11 +37,11 @@ This submission package uses the correct GCP services to satisfy the assignment:
 - `plagiarism-clause.md`
   Required plagiarism statement.
 - `video-demo-script.md`
-  A suggested script for the recorded demo.
+  Suggested flow for the recorded demo.
 - `submission-links.md`
-  Placeholder file to fill in your repo and video links before submission.
+  Placeholder file for the repo and video links.
 - `terraform/`
-  Infrastructure as code used to deploy the solution.
+  Infrastructure as code for deploying the two services on GCP.
 
 ## Quick Start
 
@@ -39,14 +55,23 @@ This submission package uses the correct GCP services to satisfy the assignment:
 4. Run:
 
 ```bash
-cd "/Users/ashishnathani/Documents/New project/assignment2-gcp-autoscaling-security/terraform"
+cd "/Users/ashishnathani/Documents/New project/repo-assignment-two/assignment2-gcp-autoscaling-security/terraform"
 cp terraform.tfvars.example terraform.tfvars
 terraform init
 terraform plan
 terraform apply
 ```
 
+## Important Outputs
+
+After deployment, Terraform will print:
+
+- public load balancer IP for `restaurant-service`
+- managed instance group name for the autoscaled restaurant layer
+- autoscaler name
+- private internal IP of `order-service`
+
 ## Submission Notes
 
 - Put your GitHub repo link and recorded video link into `submission-links.md`.
-- The report already includes the plagiarism clause and implementation steps.
+- The report and architecture are already aligned with the two-service deployment.
